@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const URL: &str = "https://github.com/ktoulgaridis/toppingctl";
+const URL: &str = "https://github.com/asd-303/toppingctl";
 const TARGETS: [&str; 4] = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
@@ -531,7 +531,12 @@ fn packages_workflow_is_least_privilege() {
 
     // Every secret is read only in a job that runs in the `release` environment,
     // and no step reads more than one secret.
-    const SECRETS: [&str; 3] = ["AUR_SSH_KEY", "PACKAGES_TOKEN", "APT_GPG_PRIVATE_KEY"];
+    const SECRETS: [&str; 4] = [
+        "AUR_SSH_KEY",
+        "TAP_DEPLOY_KEY",
+        "APT_DEPLOY_KEY",
+        "APT_GPG_PRIVATE_KEY",
+    ];
     for secret in SECRETS {
         let r = format!("secrets.{secret}");
         assert!(text.contains(&r), "packages.yml should use {secret}");
@@ -609,7 +614,7 @@ fn packages_workflow_checks_every_install_after_publishing() {
         "signed-by=",
         "apt-get install -y toppingctl",
         "macos-latest",
-        "brew install ktoulgaridis/tap/toppingctl",
+        "brew install asd-303/tap/toppingctl",
         "toppingctl --version",
         "/usr/lib/udev/rules.d/70-toppingctl.rules",
     ] {
@@ -641,7 +646,7 @@ fn packages_workflow_publishes_idempotently() {
 #[test]
 fn packages_workflow_never_downgrades_aur_or_the_tap() {
     let text = read(".github/workflows/packages.yml");
-    for secret in ["AUR_SSH_KEY", "PACKAGES_TOKEN"] {
+    for secret in ["AUR_SSH_KEY", "TAP_DEPLOY_KEY"] {
         let r = format!("secrets.{secret}");
         let (job, body) = jobs(&text)
             .into_iter()
@@ -655,14 +660,35 @@ fn packages_workflow_never_downgrades_aur_or_the_tap() {
 }
 
 #[test]
-fn packages_workflow_fails_clearly_without_the_token() {
+fn packages_workflow_fails_clearly_without_a_deploy_key() {
     let text = read(".github/workflows/packages.yml");
     assert_eq!(
-        text.matches("-z \"$PACKAGES_TOKEN\"").count(),
+        text.matches("-z \"$DEPLOY_KEY\"").count(),
         2,
-        "both pushes check the token first"
+        "both pushes check their deploy key first"
     );
-    assert!(text.contains("::error::PACKAGES_TOKEN is not set"));
+    assert!(text.contains("::error::TAP_DEPLOY_KEY is not set"));
+    assert!(text.contains("::error::APT_DEPLOY_KEY is not set"));
+}
+
+/// Each deploy key pushes only to its own repo, over SSH with github.com's host key pinned.
+#[test]
+fn packages_workflow_pushes_with_pinned_host_key() {
+    let text = read(".github/workflows/packages.yml");
+    assert!(text.contains("git push \"git@github.com:asd-303/homebrew-tap.git\" HEAD:main"));
+    assert!(text.contains("git push \"git@github.com:asd-303/apt.git\" HEAD:main"));
+    assert_eq!(
+        text.matches("StrictHostKeyChecking=yes").count(),
+        3,
+        "AUR, tap and apt"
+    );
+    assert!(text.contains(
+        "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+    ));
+    assert!(
+        !text.contains("PACKAGES_TOKEN"),
+        "the personal token is gone"
+    );
 }
 
 // ---- docs ------------------------------------------------------------------
@@ -672,11 +698,12 @@ fn packaging_readme_documents_the_setup() {
     let text = read("packaging/README.md");
     for want in [
         "AUR_SSH_KEY",
-        "PACKAGES_TOKEN",
+        "TAP_DEPLOY_KEY",
+        "APT_DEPLOY_KEY",
         "APT_GPG_PRIVATE_KEY",
         "environment",
-        "ktoulgaridis/homebrew-tap",
-        "ktoulgaridis/apt",
+        "asd-303/homebrew-tap",
+        "asd-303/apt",
         "GitHub Pages",
         "gpg",
         "makepkg -si",
@@ -694,7 +721,7 @@ fn readme_install_lists_the_package_managers() {
     let text = read("README.md");
     for want in [
         "toppingctl-bin",
-        "brew install ktoulgaridis/tap/toppingctl",
+        "brew install asd-303/tap/toppingctl",
         "signed-by=",
         "apt-get install toppingctl",
     ] {
