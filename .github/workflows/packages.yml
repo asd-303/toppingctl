@@ -146,7 +146,7 @@ jobs:
         run: |
           # True when version $1 is newer than $2.
           newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
-          git clone https://github.com/ktoulgaridis/homebrew-tap.git tap
+          git clone https://github.com/asd-303/homebrew-tap.git tap
           cur="$(sed -n 's/^  version "\(.*\)"$/\1/p' tap/Formula/toppingctl.rb 2>/dev/null || true)"
           if [ -n "$cur" ] && newer "$cur" "$VERSION"; then
             echo "::notice::the tap has $cur, newer than $VERSION: not committing"
@@ -158,24 +158,31 @@ jobs:
 
       - name: Push
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           cd tap
           if git diff --cached --quiet; then
             echo "tap: already at $VERSION"
             exit 0
           fi
-          if [ -z "$PACKAGES_TOKEN" ]; then
-            echo "::error::PACKAGES_TOKEN is not set (release environment)"
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::TAP_DEPLOY_KEY is not set (release environment)"
             exit 1
           fi
           git -c user.name="Kyriakos Toulgaridis" \
             -c user.email="35013508+ktoulgaridis@users.noreply.github.com" \
             commit -m "toppingctl $VERSION"
-          auth="$(printf 'x-access-token:%s' "$PACKAGES_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin HEAD:main
+          # A write deploy key on asd-303/homebrew-tap only; nothing else can be pushed with it.
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" >"$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          # Pinned: github.com's Ed25519 host key, as published at api.github.com/meta
+          # (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU).
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
+            >"$ssh_dir/known_hosts"
+          GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts" \
+            git push "git@github.com:asd-303/homebrew-tap.git" HEAD:main
 
   apt:
     name: Update and sign the apt repo
@@ -203,7 +210,7 @@ jobs:
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
         run: |
-          git clone https://github.com/ktoulgaridis/apt.git apt-repo
+          git clone https://github.com/asd-303/apt.git apt-repo
           shopt -s nullglob
           debs=(out/debs/*.deb)
           if [ ${#debs[@]} -eq 0 ]; then
@@ -222,24 +229,31 @@ jobs:
 
       - name: Push
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.APT_DEPLOY_KEY }}
         run: |
           cd apt-repo
           if git diff --cached --quiet; then
-            echo "apt repo: already has $VERSION"
+            echo "apt repo: already at $VERSION"
             exit 0
           fi
-          if [ -z "$PACKAGES_TOKEN" ]; then
-            echo "::error::PACKAGES_TOKEN is not set (release environment)"
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::APT_DEPLOY_KEY is not set (release environment)"
             exit 1
           fi
           git -c user.name="Kyriakos Toulgaridis" \
             -c user.email="35013508+ktoulgaridis@users.noreply.github.com" \
             commit -m "toppingctl $VERSION"
-          auth="$(printf 'x-access-token:%s' "$PACKAGES_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin HEAD:main
+          # A write deploy key on asd-303/apt only; nothing else can be pushed with it.
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" >"$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          # Pinned: github.com's Ed25519 host key, as published at api.github.com/meta
+          # (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU).
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
+            >"$ssh_dir/known_hosts"
+          GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts" \
+            git push "git@github.com:asd-303/apt.git" HEAD:main
 
   # ---- Post-publish install checks: install as a user would, no secrets. -------------
 
@@ -302,11 +316,11 @@ jobs:
           apt-get install -y ca-certificates curl gpg
           # The apt signing key: fingerprint 91A86B2085944347FA9C7F92F29E31E08B5B2DCE.
           install -d -m 0755 /etc/apt/keyrings
-          curl -fsSL https://ktoulgaridis.github.io/apt/toppingctl.asc |
+          curl -fsSL https://asd-303.github.io/apt/toppingctl.asc |
             gpg --dearmor -o /etc/apt/keyrings/toppingctl.gpg
           gpg --show-keys --with-colons /etc/apt/keyrings/toppingctl.gpg |
             grep -Fx 'fpr:::::::::91A86B2085944347FA9C7F92F29E31E08B5B2DCE:'
-          echo "deb [signed-by=/etc/apt/keyrings/toppingctl.gpg] https://ktoulgaridis.github.io/apt stable main" \
+          echo "deb [signed-by=/etc/apt/keyrings/toppingctl.gpg] https://asd-303.github.io/apt stable main" \
             >/etc/apt/sources.list.d/toppingctl.list
           # Signature verified: the source is signed-by the keyring only, and any update
           # error (a bad or missing signature included) fails the job.
@@ -336,8 +350,8 @@ jobs:
     env:
       VERSION: ${{ needs.render.outputs.version }}
     steps:
-      - name: brew install ktoulgaridis/tap/toppingctl
+      - name: brew install asd-303/tap/toppingctl
         run: |
-          brew install ktoulgaridis/tap/toppingctl
+          brew install asd-303/tap/toppingctl
           toppingctl --version | tee /dev/stderr | grep -Fx "toppingctl $VERSION"
-          brew test ktoulgaridis/tap/toppingctl
+          brew test asd-303/tap/toppingctl
