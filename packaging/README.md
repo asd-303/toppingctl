@@ -8,8 +8,8 @@ the udev rule at `/usr/lib/udev/rules.d/70-toppingctl.rules` (from
 |---|---|---|
 | [`aur/toppingctl-bin/`](aur/toppingctl-bin/PKGBUILD) | PKGBUILD + .SRCINFO from the release archives (x86_64, aarch64) | AUR `toppingctl-bin` |
 | [`aur/toppingctl/`](aur/toppingctl/PKGBUILD) | PKGBUILD + .SRCINFO built from source with cargo | AUR `toppingctl` |
-| [`brew/toppingctl.rb.in`](brew/toppingctl.rb.in) | Formula template, prebuilt archives for macOS and Linux | `ktoulgaridis/homebrew-tap` |
-| `[package.metadata.deb]` in [`Cargo.toml`](../Cargo.toml) | cargo-deb metadata (amd64, arm64) | release assets + `ktoulgaridis/apt` |
+| [`brew/toppingctl.rb.in`](brew/toppingctl.rb.in) | Formula template, prebuilt archives for macOS and Linux | `asd-303/homebrew-tap` |
+| `[package.metadata.deb]` in [`Cargo.toml`](../Cargo.toml) | cargo-deb metadata (amd64, arm64) | release assets + `asd-303/apt` |
 
 ## The release flow
 
@@ -41,7 +41,7 @@ scripts/package.sh render brew v0.2.0 SHA256SUMS out/brew   # out/brew/toppingct
 ```
 
 `render aur` needs `toppingctl-<tag>-source.tar.gz` in `SHA256SUMS`: the sha256 of
-`https://github.com/ktoulgaridis/toppingctl/archive/refs/tags/<tag>.tar.gz`. It always
+`https://github.com/asd-303/toppingctl/archive/refs/tags/<tag>.tar.gz`. It always
 sets `pkgrel=1`; bump `pkgrel` by hand for a packaging-only fix. Passing `packaging/aur`
 as the output directory bumps the in-repo files.
 
@@ -52,7 +52,7 @@ The files in `packaging/aur/` are ready to build as they are, for the version th
 build without an AUR helper:
 
 ```sh
-git clone git@github.com:ktoulgaridis/toppingctl.git
+git clone git@github.com:asd-303/toppingctl.git
 cd toppingctl/packaging/aur/toppingctl-bin   # or packaging/aur/toppingctl, from source
 makepkg -si
 ```
@@ -66,7 +66,7 @@ Agents don't do these: they need accounts, keys and repo admin.
 1. Log in to <https://aur.archlinux.org> and generate a key used only for CI:
    `ssh-keygen -t ed25519 -N '' -C 'toppingctl CI' -f aur-ci`.
 2. Add `aur-ci.pub` under *My Account → SSH Public Key*.
-3. Store the private key: `gh secret set AUR_SSH_KEY --env release -R ktoulgaridis/toppingctl < aur-ci`,
+3. Store the private key: `gh secret set AUR_SSH_KEY --env release -R asd-303/toppingctl < aur-ci`,
    then delete `aur-ci` locally.
 
 `toppingctl` and `toppingctl-bin` don't exist on AUR yet: the first push creates both
@@ -79,13 +79,13 @@ then on `check-aur` installs from AUR.
 
 ### 2. The two repos (done)
 
-`ktoulgaridis/homebrew-tap` and `ktoulgaridis/apt` exist (public, `main`, README only);
-`apt` has GitHub Pages serving `main` at `/`, so <https://ktoulgaridis.github.io/apt/>. The
+`asd-303/homebrew-tap` and `asd-303/apt` exist (public, `main`, README only);
+`apt` has GitHub Pages serving `main` at `/`, so <https://asd-303.github.io/apt/>. The
 equivalent commands, for the record:
 
 ```sh
-gh repo create ktoulgaridis/homebrew-tap --public --add-readme
-gh repo create ktoulgaridis/apt --public --add-readme
+gh repo create asd-303/homebrew-tap --public --add-readme
+gh repo create asd-303/apt --public --add-readme
 # then apt: Settings -> Pages -> Deploy from a branch -> main, / (root)
 ```
 
@@ -108,8 +108,8 @@ export GNUPGHOME="$(mktemp -d)"
 gpg --batch --passphrase '' --quick-gen-key 'toppingctl apt repository' ed25519 sign 3y
 fpr="$(gpg --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
 gpg --armor --export-secret-keys "$fpr" |
-  gh secret set APT_GPG_PRIVATE_KEY --env release -R ktoulgaridis/toppingctl
-gpg --armor --export "$fpr" > toppingctl.asc        # commit to ktoulgaridis/apt
+  gh secret set APT_GPG_PRIVATE_KEY --env release -R asd-303/toppingctl
+gpg --armor --export "$fpr" > toppingctl.asc        # commit to asd-303/apt
 gpg --armor --gen-revoke "$fpr" > toppingctl.revoke.asc   # keep offline
 rm -rf "$GNUPGHOME"
 ```
@@ -117,15 +117,25 @@ rm -rf "$GNUPGHOME"
 A new key also means updating the fingerprint in the README and in `check-apt`
 (`packages.yml`), and users re-fetching `toppingctl.asc`.
 
-### 4. The token and the `release` environment
+### 4. Deploy keys and the `release` environment
 
-1. Create a fine-grained token (*Settings → Developer settings → Fine-grained tokens*):
-   resource owner `ktoulgaridis`, *Only select repositories* `homebrew-tap` and `apt`,
-   permission *Contents: Read and write* and nothing else.
-2. `gh secret set PACKAGES_TOKEN --env release -R ktoulgaridis/toppingctl`, then paste it.
-3. The `release` environment (*Settings → Environments*) allows deployments from `v*`
-   tags only, so nothing but a release run can read its three secrets: `AUR_SSH_KEY`,
-   `PACKAGES_TOKEN`, `APT_GPG_PRIVATE_KEY`.
+The tap and the apt repo are pushed over SSH with one write **deploy key** each, so a
+leaked key can only touch that one repo, and nothing expires.
+
+```sh
+for r in homebrew-tap apt; do
+  ssh-keygen -q -t ed25519 -N "" -C "toppingctl-release->$r" -f "$r-ci"
+  gh api "repos/asd-303/$r/keys" -f title="toppingctl release (write)" \
+    -f key="$(cat "$r-ci.pub")" -F read_only=false >/dev/null
+done
+gh secret set TAP_DEPLOY_KEY --env release -R asd-303/toppingctl < homebrew-tap-ci
+gh secret set APT_DEPLOY_KEY --env release -R asd-303/toppingctl < apt-ci
+shred -u homebrew-tap-ci apt-ci
+```
+
+The `release` environment (*Settings → Environments*) allows deployments from `v*` tags
+only, so nothing but a release run can read its four secrets: `AUR_SSH_KEY`,
+`TAP_DEPLOY_KEY`, `APT_DEPLOY_KEY`, `APT_GPG_PRIVATE_KEY`.
 
 ### 5. First run
 
@@ -137,6 +147,6 @@ the three install checks.
 
 - AUR: push a PKGBUILD for the previous version with a higher `pkgrel` (AUR has no
   delete for a single version).
-- Homebrew: revert the commit in `ktoulgaridis/homebrew-tap`.
-- apt: remove the deb from `pool/` in `ktoulgaridis/apt`, then regenerate and re-sign
+- Homebrew: revert the commit in `asd-303/homebrew-tap`.
+- apt: remove the deb from `pool/` in `asd-303/apt`, then regenerate and re-sign
   the indexes (re-run `scripts/package.sh apt-repo` with a deb, or by hand), and push.

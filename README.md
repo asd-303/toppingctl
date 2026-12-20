@@ -44,9 +44,9 @@ and upgrade with apt as usual.
 
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://ktoulgaridis.github.io/apt/toppingctl.asc |
+curl -fsSL https://asd-303.github.io/apt/toppingctl.asc |
   sudo gpg --dearmor -o /etc/apt/keyrings/toppingctl.gpg
-echo "deb [signed-by=/etc/apt/keyrings/toppingctl.gpg] https://ktoulgaridis.github.io/apt stable main" |
+echo "deb [signed-by=/etc/apt/keyrings/toppingctl.gpg] https://asd-303.github.io/apt stable main" |
   sudo tee /etc/apt/sources.list.d/toppingctl.list
 sudo apt-get update
 sudo apt-get install toppingctl
@@ -56,10 +56,14 @@ The key's fingerprint is `91A86B2085944347FA9C7F92F29E31E08B5B2DCE`
 (`gpg --show-keys /etc/apt/keyrings/toppingctl.gpg`). Each release also has the `.deb`
 files attached.
 
+Moved from `ktoulgaridis.github.io/apt` (December 2026)? Point the source at the new
+address once: `sudo sed -i 's|ktoulgaridis.github.io|asd-303.github.io|' /etc/apt/sources.list.d/toppingctl.list`.
+The signing key is unchanged.
+
 **Homebrew (macOS, Linux):**
 
 ```sh
-brew install ktoulgaridis/tap/toppingctl
+brew install asd-303/tap/toppingctl
 ```
 
 On Linux, Homebrew can't install the udev rule; `brew info toppingctl` shows how.
@@ -76,7 +80,7 @@ On Linux the build needs libudev's headers (`libudev-dev` on Debian and Ubuntu,
 `systemd-devel` on Fedora).
 
 Prebuilt archives for macOS and Linux (x86_64 and arm64) are on the
-[releases page](https://github.com/ktoulgaridis/toppingctl/releases) (#31), each with a
+[releases page](https://github.com/asd-303/toppingctl/releases) (#31), each with a
 `SHA256SUMS`.
 
 ## Linux setup
